@@ -4,7 +4,7 @@
 #define HOME_AP_SSID "your-home-ssid"
 #define HOME_AP_PASSWORD "change-me"
 
-// OTA runs on the home network and requires a unique password of at least 8 characters.
+// OTA runs on the home network. Leave blank for unauthenticated OTA, or use at least 8 characters.
 #define OTA_HOSTNAME "xiao-gps-wigle"
 #define OTA_PASSWORD ""
 

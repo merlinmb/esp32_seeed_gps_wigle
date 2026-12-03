@@ -41,10 +41,10 @@ Notes:
 1. Copy `include/config.h.example` to `include/config.h`.
 2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), GPS API URL and `EXCLUDED_SSIDS`.
 3. Open this folder in VS Code with PlatformIO and build/upload `seeed_xiao_esp32c6` over USB-C.
-4. Set a unique `OTA_PASSWORD` of at least 8 characters in `include/config.h` to enable network updates. OTA is only available while connected to the configured home AP. Set the same value in the `OTA_PASSWORD` environment variable when running the upload command.
+4. OTA is available while connected to the configured home AP. Set `OTA_PASSWORD` to at least 8 characters in `include/config.h` to require authentication, or leave it blank for unauthenticated OTA. For authenticated uploads, set the same value in the `OTA_PASSWORD` environment variable when running the upload command. Only use blank-password OTA on a trusted network.
 5. Open the USB serial monitor at 115200 baud for debug output (optional). The GPS UART baud is detected by trying 115200 and 9600.
 
-Serial diagnostics report whether the configured home AP appears in scans, Wi-Fi connection status, assigned IP/gateway, and web/OTA service startup. The OTA password and Wi-Fi password are never printed.
+Serial diagnostics report whether the configured home AP appears in scans, Wi-Fi connection status, assigned IP/gateway, and web/OTA service startup. Password values are never printed; an explicit warning is logged when OTA is enabled without password protection.
 
 The project uses the community [pioarduino](https://github.com/pioarduino/platform-espressif32) platform because the official `espressif32` platform does not provide an Arduino core with ESP32-C6 support. The OTA-capable flash layout has two 1.56 MiB app slots and a 768 KiB LittleFS partition. Install the new partition layout once over USB; this repartitions flash and may erase existing LittleFS logs, so back them up first. Subsequent network uploads use `pio run -e seeed_xiao_esp32c6_ota -t upload` (in PowerShell, first set `$env:OTA_PASSWORD` to the same configured password).
 

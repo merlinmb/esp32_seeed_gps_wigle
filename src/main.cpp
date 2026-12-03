@@ -1147,16 +1147,21 @@ void startWebServer() {
 
 void startOtaIfConfigured() {
     if (otaStarted || WiFi.status() != WL_CONNECTED) return;
-    if (strlen(OTA_PASSWORD) < 8) {
+    const size_t passwordLength = strlen(OTA_PASSWORD);
+    if (passwordLength > 0 && passwordLength < 8) {
         if (!otaPasswordWarningShown) {
-            Serial.println("OTA disabled: configure OTA_PASSWORD (at least 8 characters)");
+            Serial.println("OTA disabled: use a blank OTA_PASSWORD or configure at least 8 characters");
             otaPasswordWarningShown = true;
         }
         return;
     }
 
     ArduinoOTA.setHostname(OTA_HOSTNAME);
-    ArduinoOTA.setPassword(OTA_PASSWORD);
+    if (passwordLength > 0) {
+        ArduinoOTA.setPassword(OTA_PASSWORD);
+    } else {
+        Serial.println("OTA enabled without password protection");
+    }
     ArduinoOTA.onStart([]() {
         lastStatus = "OTA update in progress";
         Serial.println("OTA update started");
