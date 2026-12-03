@@ -6,6 +6,7 @@ A PlatformIO port of the M5StickC Plus2 GPS/Wigle logger for the **Seeed Studio 
 - Wi-Fi 6 (802.11ax) detection, with a sidecar log (`/wifi6.csv`).
 - Periodic GPS position logging (OwnTracks JSON Lines or JSON array).
 - Automatic upload to Wigle and your GPS endpoint when the home AP is in range.
+- The GPS export schema and self-hosted InfluxDB/OpenFreeMap receiver guidance are in [serverPlan/instructions.md](serverPlan/instructions.md).
 
 ## Wiring
 
@@ -39,7 +40,7 @@ Notes:
 ## Setup
 
 1. Copy `include/config.h.example` to `include/config.h`.
-2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), GPS API URL and `EXCLUDED_SSIDS`.
+2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), `GPS_INGEST_TOKEN`, and `EXCLUDED_SSIDS`. The GPS API URL defaults to `https://gps.mgbeets.com`.
 3. Open this folder in VS Code with PlatformIO and build/upload `seeed_xiao_esp32c6` over USB-C.
 4. OTA is available while connected to the configured home AP. Set `OTA_PASSWORD` to at least 8 characters in `include/config.h` to require authentication, or leave it blank for unauthenticated OTA. For authenticated uploads, set the same value in the `OTA_PASSWORD` environment variable when running the upload command. Only use blank-password OTA on a trusted network.
 5. Open the USB serial monitor at 115200 baud for debug output (optional). The GPS UART baud is detected by trying 115200 and 9600.
@@ -75,6 +76,7 @@ The ESP32-C6 supports 802.11ax on **2.4 GHz only** (no 5 GHz or 6 GHz), so Wi-Fi
 ## Behaviour
 
 - Scans every `WIFI_SCAN_INTERVAL_SECONDS`; APs are only logged with a current GPS fix.
+- GPS records are checked at the configured log interval and, after the first fix, written only when the position has moved more than 15 m or fresh GPS speed exceeds 5 km/h. This avoids repeated stationary coordinates.
 - The home AP and `EXCLUDED_SSIDS` are never logged.
 - Timestamps use GPS UTC, then NTP (after the first home connection), then uptime. There is no RTC.
 - Logging stops if free storage drops below `MIN_FREE_STORAGE_BYTES`.

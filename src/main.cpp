@@ -20,16 +20,27 @@
 #include <vector>
 #include "config.h"
 
+#ifndef GPS_INGEST_TOKEN
+#ifdef GPS_API_BEARER_TOKEN
+#define GPS_INGEST_TOKEN GPS_API_BEARER_TOKEN
+#else
+#define GPS_INGEST_TOKEN ""
+#endif
+#endif
+
 namespace {
 constexpr char kWiglePath[] = "/wardrive.csv";
 constexpr char kWifi6Path[] = "/wifi6.csv";
 constexpr char kGpsPath[] = "/gps.jsonl";
 constexpr char kWhitelistPath[] = "/whitelist.txt";
+constexpr char kGpsUrlMigrationKey[] = "gps_url_v1";
 constexpr char kWigleHost[] = "api.wigle.net";
 constexpr char kWigleUploadPath[] = "/api/v2/file/upload";
 constexpr uint16_t kMaxScanResults = 64;
 constexpr size_t kMaxExcludedSsids = 32;
 constexpr uint32_t kMaxSettingSeconds = 3600;
+constexpr double kMinGpsMovementMeters = 15.0;
+constexpr double kMinGpsMovementSpeedKmph = 5.0;
 constexpr time_t kMinValidTime = 1577836800;  // 2020-01-01
 constexpr uint32_t kGpsAlternateBaud = GPS_BAUD == 9600 ? 115200 : 9600;
 constexpr uint32_t kGpsBaudProbeIntervalMs = 4000;
@@ -44,7 +55,6 @@ struct RuntimeSettings {
     String wigleToken = WIGLE_BASIC_TOKEN;
     String gpsApiUrl = GPS_API_URL;
     String gpsApiFormat = GPS_API_FORMAT;
-    String gpsApiBearerToken = GPS_API_BEARER_TOKEN;
     String mqttServer = MQTT_SERVER;
     uint16_t mqttPort = MQTT_PORT;
     String mqttUsername = MQTT_USERNAME;
@@ -74,7 +84,7 @@ RuntimeSettings settings;
 WifiApSnapshot lastAccessPoints[kMaxScanResults] = {};
 uint16_t lastAccessPointCount = 0;
 
-uint32_t lastGpsLog = 0;
+uint32_t lastGpsLogCheck = 0;
 uint32_t lastWifiScan = 0;
 uint32_t lastUploadAttempt = 0;
 uint32_t lastGpsClockSync = 0;
@@ -86,6 +96,8 @@ uint32_t wifiRecords = 0;
 uint32_t wifi6Records = 0;
 uint32_t lastScanTotal = 0;
 uint32_t lastScanWifi6 = 0;
+double lastGpsLogLatitude = 0.0;
+double lastGpsLogLongitude = 0.0;
 uint32_t activeGpsBaud = GPS_BAUD;
 bool homeAvailable = false;
 bool ntpStarted = false;
@@ -98,6 +110,7 @@ bool otaStarted = false;
 bool otaPasswordWarningShown = false;
 bool lastAccessPointScanHadFix = false;
 bool preferencesReady = false;
+bool hasLastGpsLogLocation = false;
 String webCsrfToken;
 String lastAp;
 String lastStatus = "Starting";
@@ -147,9 +160,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 
 <label>WiGLE basic token<input name="wigle_token" type="password" maxlength="512" autocomplete="new-password" placeholder="Leave blank to keep current"></label>
 <label>GPS endpoint URL<input name="gps_url" maxlength="512" value="{{GPS_URL}}" placeholder="Empty disables GPS uploads"></label>
 <label>GPS payload format<select name="gps_format"><option value="owntracks" {{FMT_OWNTRACKS}}>OwnTracks JSON Lines</option><option value="json" {{FMT_JSON}}>JSON array</option></select></label>
-<label>GPS bearer token<input name="gps_bearer" type="password" maxlength="512" autocomplete="new-password" placeholder="Leave blank to keep current"></label>
 <label class="secret"><input type="checkbox" name="clear_wigle_token" value="1"> Clear saved WiGLE token</label>
-<label class="secret"><input type="checkbox" name="clear_gps_bearer" value="1"> Clear saved GPS bearer token</label>
+<div class="hint">GPS uploads use the Bearer token configured as <code>GPS_INGEST_TOKEN</code> in config.h.</div>
 </div></section>
 <section class="section"><h2>MQTT configuration</h2><div class="fields">
 <label>MQTT server address<input name="mqtt_server" maxlength="128" value="{{MQTT_SERVER}}"></label>
@@ -408,7 +420,6 @@ bool saveRuntimeSettings(const RuntimeSettings &candidate) {
     saved &= putString("wigle_token", candidate.wigleToken);
     saved &= putString("gps_url", candidate.gpsApiUrl);
     saved &= putString("gps_format", candidate.gpsApiFormat);
-    saved &= putString("gps_bearer", candidate.gpsApiBearerToken);
     saved &= putString("mqtt_server", candidate.mqttServer);
     saved &= preferences.putUShort("mqtt_port", candidate.mqttPort) > 0;
     saved &= putString("mqtt_user", candidate.mqttUsername);
@@ -469,7 +480,6 @@ void loadRuntimeSettings() {
     settings.wigleToken = preferences.getString("wigle_token", settings.wigleToken);
     settings.gpsApiUrl = preferences.getString("gps_url", settings.gpsApiUrl);
     settings.gpsApiFormat = preferences.getString("gps_format", settings.gpsApiFormat);
-    settings.gpsApiBearerToken = preferences.getString("gps_bearer", settings.gpsApiBearerToken);
     settings.mqttServer = preferences.getString("mqtt_server", settings.mqttServer);
     settings.mqttPort = preferences.getUShort("mqtt_port", settings.mqttPort);
     settings.mqttUsername = preferences.getString("mqtt_user", settings.mqttUsername);
@@ -479,6 +489,9 @@ void loadRuntimeSettings() {
     settings.wifiScanIntervalSeconds = preferences.getUInt("wifi_interval", settings.wifiScanIntervalSeconds);
     settings.homeConnectTimeoutSeconds = preferences.getUInt("home_timeout", settings.homeConnectTimeoutSeconds);
     settings.uploadRetrySeconds = preferences.getUInt("upload_retry", settings.uploadRetrySeconds);
+
+    if (preferences.isKey("gps_bearer") && !preferences.remove("gps_bearer"))
+        Serial.println("Could not remove the previous GPS bearer token from Preferences");
 
     if (preferences.isKey("excluded")) {
         JsonDocument document;
@@ -503,6 +516,16 @@ void loadRuntimeSettings() {
         lastStatus = "Could not initialize settings";
         Serial.println("Could not save default runtime settings");
     }
+    if (!preferences.getBool(kGpsUrlMigrationKey, false)) {
+        if (settings.gpsApiUrl.length() == 0) settings.gpsApiUrl = GPS_API_URL;
+        if (!saveRuntimeSettings(settings)) {
+            lastStatus = "Could not set default GPS server";
+            Serial.println("Could not migrate the default GPS server setting");
+        } else if (preferences.putBool(kGpsUrlMigrationKey, true) == 0) {
+            lastStatus = "Could not save GPS server migration state";
+            Serial.println("Could not save GPS server migration state");
+        }
+    }
     loadLegacyNeverLogList();
 }
 
@@ -521,6 +544,21 @@ bool storageHasRoom() {
 }
 
 // ---------- Logging ----------
+bool shouldLogGpsRecord() {
+    if (!hasLastGpsLogLocation) return true;
+    const double latitude = gps.location.lat();
+    const double longitude = gps.location.lng();
+    if (latitude == lastGpsLogLatitude && longitude == lastGpsLogLongitude)
+        return false;
+    const double distanceMeters = TinyGPSPlus::distanceBetween(
+        lastGpsLogLatitude, lastGpsLogLongitude,
+        latitude, longitude);
+    const bool speedAboveThreshold = gps.speed.isValid() &&
+        gps.speed.age() < 10000 &&
+        gps.speed.kmph() > kMinGpsMovementSpeedKmph;
+    return distanceMeters > kMinGpsMovementMeters || speedAboveThreshold;
+}
+
 void appendGpsRecord() {
     if (!hasValidFix() || !storageOk) return;
     File file = LittleFS.open(kGpsPath, FILE_APPEND);
@@ -539,9 +577,16 @@ void appendGpsRecord() {
     doc["vac"] = gps.speed.isValid() ? gps.speed.kmph() : 0;
     doc["sat"] = gps.satellites.isValid() ? gps.satellites.value() : 0;
     doc["ts"] = isoTime();
-    serializeJson(doc, file);
-    file.println();
+    const size_t serializedBytes = serializeJson(doc, file);
+    const size_t lineEndingBytes = file.println();
     file.close();
+    if (serializedBytes == 0 || lineEndingBytes == 0) {
+        lastStatus = "GPS record write failed";
+        return;
+    }
+    lastGpsLogLatitude = gps.location.lat();
+    lastGpsLogLongitude = gps.location.lng();
+    hasLastGpsLogLocation = true;
     ++gpsRecords;
 }
 
@@ -855,9 +900,8 @@ bool uploadGps() {
     const bool begun = url.startsWith("https") ? http.begin(secure, url) : http.begin(plain, url);
     if (!begun) return false;
     http.addHeader("Content-Type", asJson ? "application/json" : "application/jsonl");
-    if (settings.gpsApiBearerToken.length() > 0)
-        http.addHeader("Authorization",
-                       String("Bearer ") + settings.gpsApiBearerToken);
+    if (strlen(GPS_INGEST_TOKEN) > 0)
+        http.addHeader("Authorization", String("Bearer ") + GPS_INGEST_TOKEN);
     const int code = http.POST(body);
     http.end();
     if (code < 200 || code >= 300) return false;
@@ -1020,9 +1064,7 @@ void handleSaveSettings() {
 
     const String homePassword = webServer.arg("home_pass");
     const String wigleToken = webServer.arg("wigle_token");
-    const String gpsBearer = webServer.arg("gps_bearer");
-    if (homePassword.length() > 63 || wigleToken.length() > 512 ||
-        gpsBearer.length() > 512) {
+    if (homePassword.length() > 63 || wigleToken.length() > 512) {
         sendSettingsError("A password or token exceeds its allowed length.");
         return;
     }
@@ -1030,8 +1072,6 @@ void handleSaveSettings() {
     else if (homePassword.length() > 0) candidate.homePassword = homePassword;
     if (webServer.hasArg("clear_wigle_token")) candidate.wigleToken = "";
     else if (wigleToken.length() > 0) candidate.wigleToken = wigleToken;
-    if (webServer.hasArg("clear_gps_bearer")) candidate.gpsApiBearerToken = "";
-    else if (gpsBearer.length() > 0) candidate.gpsApiBearerToken = gpsBearer;
 
     const String mqttServer = webServer.arg("mqtt_server");
     const String mqttDevice = webServer.arg("mqtt_device");
@@ -1233,10 +1273,10 @@ void loop() {
     storageOk = storageMounted && storageHasRoom();
     const bool fix = hasValidFix();
 
-    if (fix && (lastGpsLog == 0 ||
-                now - lastGpsLog >= settings.gpsLogIntervalSeconds * 1000UL)) {
-        lastGpsLog = now;
-        appendGpsRecord();
+    if (fix && (lastGpsLogCheck == 0 ||
+                now - lastGpsLogCheck >= settings.gpsLogIntervalSeconds * 1000UL)) {
+        lastGpsLogCheck = now;
+        if (shouldLogGpsRecord()) appendGpsRecord();
     }
     if (lastWifiScan == 0 ||
         now - lastWifiScan >= settings.wifiScanIntervalSeconds * 1000UL) {
