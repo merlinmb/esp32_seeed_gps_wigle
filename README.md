@@ -30,6 +30,8 @@ Notes:
 
 - Wire colours match the original project's Grove mapping (white = GPIO33 RX, yellow = GPIO32 TX on the StickC). If your unit differs, confirm with the label on the unit and swap the two data wires if you get no NMEA data.
 - The GPS module's TX is 3.3 V logic, which is safe for the ESP32-C6. Never feed 5 V into a GPIO.
+- The M5Stack Unit GPS (AT6558) normally uses **9600 bps**, though some v1.1 units may use **115200 bps**. The firmware tries 115200 and 9600 in turn until it receives a valid NMEA sentence.
+- The module's flashing fix LED indicates receiver status; it is independent of the UART baud rate.
 - Power the board from USB-C or a 5 V source on the `5V` pin. The GPS draws power from the same 5 V rail.
 - Place the GPS antenna with a clear view of the sky; a first fix can take several minutes.
 - To use other pins, change `GPS_RX_PIN` / `GPS_TX_PIN` in `include/config.h`.
@@ -39,9 +41,12 @@ Notes:
 1. Copy `include/config.h.example` to `include/config.h`.
 2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), GPS API URL and `EXCLUDED_SSIDS`.
 3. Open this folder in VS Code with PlatformIO and build/upload `seeed_xiao_esp32c6` over USB-C.
-4. Open the serial monitor at 115200 baud for debug output (optional).
+4. Set a unique `OTA_PASSWORD` of at least 8 characters in `include/config.h` to enable network updates. OTA is only available while connected to the configured home AP. Set the same value in the `OTA_PASSWORD` environment variable when running the upload command.
+5. Open the USB serial monitor at 115200 baud for debug output (optional). The GPS UART baud is detected by trying 115200 and 9600.
 
-The project uses the community [pioarduino](https://github.com/pioarduino/platform-espressif32) platform because the official `espressif32` platform does not provide an Arduino core with ESP32-C6 support. The flash layout has one 2 MiB app slot and a ~1.8 MiB LittleFS partition; firmware updates go over USB.
+Serial diagnostics report whether the configured home AP appears in scans, Wi-Fi connection status, assigned IP/gateway, and web/OTA service startup. The OTA password and Wi-Fi password are never printed.
+
+The project uses the community [pioarduino](https://github.com/pioarduino/platform-espressif32) platform because the official `espressif32` platform does not provide an Arduino core with ESP32-C6 support. The OTA-capable flash layout has two 1.56 MiB app slots and a 768 KiB LittleFS partition. Install the new partition layout once over USB; this repartitions flash and may erase existing LittleFS logs, so back them up first. Subsequent network uploads use `pio run -e seeed_xiao_esp32c6_ota -t upload` (in PowerShell, first set `$env:OTA_PASSWORD` to the same configured password).
 
 > Note: this port was written without access to a build environment, so it has not been compiled or run on hardware. Please build it and report any issues.
 
@@ -74,6 +79,6 @@ The ESP32-C6 supports 802.11ax on **2.4 GHz only** (no 5 GHz or 6 GHz), so Wi-Fi
 - Timestamps use GPS UTC, then NTP (after the first home connection), then uptime. There is no RTC.
 - Logging stops if free storage drops below `MIN_FREE_STORAGE_BYTES`.
 - When the home AP is seen, the device connects, serves read-only stats and uploads files, then keeps retrying every `UPLOAD_RETRY_SECONDS`.
-- The home-network web server (unencrypted, no login) provides `http://<device-ip>/api/stats`, `/wardrive.csv` and `/wifi6.csv`. Keep it on a trusted network.
+- The home-network web server (unencrypted, no login) shows a table of Wi-Fi AP names and their latest scan coordinates at `http://<device-ip>/`; `/api/access-points` provides the same data as JSON. It also provides `/api/stats`, `/wardrive.csv` and `/wifi6.csv`. Keep it on a trusted network.
 - Settings are compile-time only in `config.h`; there is no runtime dashboard.
 - Optional MQTT publishes an init message and stats while on the home network.
