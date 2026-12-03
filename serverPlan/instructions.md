@@ -6,14 +6,15 @@ the track on an OpenFreeMap dark basemap.
 
 ## 1. Device configuration
 
-The default GPS endpoint is `https://gps.mgbeets.com`. The device sends the
+The default GPS endpoint is `https://gps.mgbeets.com/ingest/gps`. The bare
+host URL does not accept ingestion requests. The device sends the
 upload as an HTTP `POST` to the exact URL configured in its dashboard (or
 `GPS_API_URL` in `include/config.h` for the first-boot default). The URL must be
 reachable from the ESP32 while it is connected to its configured home Wi-Fi.
 
 Recommended settings:
 
-- **GPS endpoint URL:** `https://gps.mgbeets.com`
+- **GPS endpoint URL:** `https://gps.mgbeets.com/ingest/gps`
 - **GPS payload format:** `owntracks`
 - **GPS bearer token:** set `GPS_INGEST_TOKEN` in `include/config.h`; when
   non-empty, the firmware attaches it to every GPS upload
@@ -198,8 +199,8 @@ usage guidance.
 4. Make the API reachable from the ESP32 on the home network.
 5. Set `GPS_INGEST_TOKEN` in `include/config.h` and keep the receiver's expected
    token in Docker secrets or environment configuration. The URL defaults to
-   `https://gps.mgbeets.com`; save other dashboard settings and allow the device
-   to restart.
+   `https://gps.mgbeets.com/ingest/gps`; save other dashboard settings and allow
+   the device to restart.
 6. Confirm the receiver accepts both one-record and multi-record batches.
 7. Verify a successful response only follows a complete durable write, and
    test that retrying an identical request does not create duplicates.

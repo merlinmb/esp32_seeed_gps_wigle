@@ -40,7 +40,7 @@ Notes:
 ## Setup
 
 1. Copy `include/config.h.example` to `include/config.h`.
-2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), `GPS_INGEST_TOKEN`, and `EXCLUDED_SSIDS`. The GPS API URL defaults to `https://gps.mgbeets.com`.
+2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), `GPS_INGEST_TOKEN`, and `EXCLUDED_SSIDS`. The GPS API URL defaults to `https://gps.mgbeets.com/ingest/gps`; the firmware migrates the previous bare-host URL in saved settings.
 3. Open this folder in VS Code with PlatformIO and build/upload `seeed_xiao_esp32c6` over USB-C.
 4. OTA is available while connected to the configured home AP. Set `OTA_PASSWORD` to at least 8 characters in `include/config.h` to require authentication, or leave it blank for unauthenticated OTA. For authenticated uploads, set the same value in the `OTA_PASSWORD` environment variable when running the upload command. Only use blank-password OTA on a trusted network.
 5. Open the USB serial monitor at 115200 baud for debug output (optional). The GPS UART baud is detected by trying 115200 and 9600.

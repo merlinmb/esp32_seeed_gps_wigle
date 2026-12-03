@@ -34,6 +34,8 @@ constexpr char kWifi6Path[] = "/wifi6.csv";
 constexpr char kGpsPath[] = "/gps.jsonl";
 constexpr char kWhitelistPath[] = "/whitelist.txt";
 constexpr char kGpsUrlMigrationKey[] = "gps_url_v1";
+constexpr char kLegacyGpsApiUrl[] = "https://gps.mgbeets.com";
+constexpr char kGpsApiUrl[] = "https://gps.mgbeets.com/ingest/gps";
 constexpr char kWigleHost[] = "api.wigle.net";
 constexpr char kWigleUploadPath[] = "/api/v2/file/upload";
 constexpr uint16_t kMaxScanResults = 64;
@@ -526,6 +528,16 @@ void loadRuntimeSettings() {
             Serial.println("Could not save GPS server migration state");
         }
     }
+    if (settings.gpsApiUrl == kLegacyGpsApiUrl ||
+        settings.gpsApiUrl == String(kLegacyGpsApiUrl) + "/") {
+        settings.gpsApiUrl = kGpsApiUrl;
+        if (preferences.putString("gps_url", settings.gpsApiUrl) == 0) {
+            lastStatus = "GPS endpoint migration failed";
+            Serial.println("Could not save migrated GPS endpoint URL");
+        } else {
+            Serial.println("Migrated GPS endpoint to /ingest/gps");
+        }
+    }
     loadLegacyNeverLogList();
 }
 
@@ -836,16 +848,34 @@ void mqttPublishStats() {
 
 // ---------- Uploads ----------
 bool uploadWigle() {
-    if (settings.wigleToken.length() == 0 || !LittleFS.exists(kWiglePath)) return true;
+    if (settings.wigleToken.length() == 0) {
+        Serial.println("WiGLE upload skipped: no token configured");
+        return true;
+    }
+    if (!LittleFS.exists(kWiglePath)) {
+        Serial.println("WiGLE upload skipped: no wardrive.csv file");
+        return true;
+    }
     File file = LittleFS.open(kWiglePath, FILE_READ);
-    if (!file) return false;
+    if (!file) {
+        Serial.println("WiGLE upload failed: could not open wardrive.csv");
+        return false;
+    }
 
     WiFiClientSecure client;
+    client.setTimeout(15000);
     client.setInsecure();
+    Serial.printf("WiGLE upload: connecting to %s:443; %u file bytes\n",
+                  kWigleHost, (unsigned)file.size());
+    const uint32_t startedAt = millis();
     if (!client.connect(kWigleHost, 443)) {
+        Serial.printf("WiGLE upload failed: TLS connection failed after %lu ms\n",
+                      (unsigned long)(millis() - startedAt));
         file.close();
         return false;
     }
+    Serial.printf("WiGLE upload: TLS connected in %lu ms\n",
+                  (unsigned long)(millis() - startedAt));
     const String boundary = String("GPSC6") + String(esp_random(), HEX);
     const String prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"wardrive.csv\"\r\nContent-Type: text/csv\r\n\r\n";
     const String suffix = "\r\n--" + boundary + "--\r\n";
@@ -862,15 +892,35 @@ bool uploadWigle() {
     file.close();
     const String response = client.readString();
     client.stop();
-    if (response.indexOf("\"success\":true") < 0 && response.indexOf(" 200 ") < 0) return false;
+    String responsePreview = response;
+    if (responsePreview.length() > 256) responsePreview = responsePreview.substring(0, 256);
+    responsePreview.replace('\r', ' ');
+    responsePreview.replace('\n', ' ');
+    Serial.printf("WiGLE upload: received %u response bytes: %s\n",
+                  (unsigned)response.length(), responsePreview.c_str());
+    if (response.indexOf("\"success\":true") < 0 && response.indexOf(" 200 ") < 0) {
+        Serial.println("WiGLE upload failed: server response did not confirm success");
+        return false;
+    }
     LittleFS.remove(kWiglePath);
+    Serial.println("WiGLE upload succeeded; wardrive.csv removed");
     return true;
 }
 
 bool uploadGps() {
-    if (settings.gpsApiUrl.length() == 0 || !LittleFS.exists(kGpsPath)) return true;
+    if (settings.gpsApiUrl.length() == 0) {
+        Serial.println("GPS upload skipped: no endpoint URL configured");
+        return true;
+    }
+    if (!LittleFS.exists(kGpsPath)) {
+        Serial.println("GPS upload skipped: no gps.jsonl file");
+        return true;
+    }
     File file = LittleFS.open(kGpsPath, FILE_READ);
-    if (!file) return false;
+    if (!file) {
+        Serial.println("GPS upload failed: could not open gps.jsonl");
+        return false;
+    }
 
     const bool asJson = settings.gpsApiFormat == "json";
     String body;
@@ -897,15 +947,31 @@ bool uploadGps() {
     WiFiClient plain;
     HTTPClient http;
     const String url = settings.gpsApiUrl;
-    const bool begun = url.startsWith("https") ? http.begin(secure, url) : http.begin(plain, url);
-    if (!begun) return false;
+    const bool isHttps = url.startsWith("https");
+    http.setConnectTimeout(15000);
+    http.setTimeout(15000);
+    Serial.printf("GPS upload: starting %s request; %u payload bytes\n",
+                  isHttps ? "HTTPS" : "HTTP", (unsigned)body.length());
+    const uint32_t startedAt = millis();
+    const bool begun = isHttps ? http.begin(secure, url) : http.begin(plain, url);
+    if (!begun) {
+        Serial.println("GPS upload failed: HTTPClient could not parse the endpoint URL");
+        return false;
+    }
     http.addHeader("Content-Type", asJson ? "application/json" : "application/jsonl");
     if (strlen(GPS_INGEST_TOKEN) > 0)
         http.addHeader("Authorization", String("Bearer ") + GPS_INGEST_TOKEN);
     const int code = http.POST(body);
     http.end();
-    if (code < 200 || code >= 300) return false;
+    const String result = code < 0 ? http.errorToString(code) : String(code);
+    Serial.printf("GPS upload: HTTP result %s after %lu ms\n", result.c_str(),
+                  (unsigned long)(millis() - startedAt));
+    if (code < 200 || code >= 300) {
+        Serial.println("GPS upload failed: endpoint did not return a 2xx status");
+        return false;
+    }
     LittleFS.remove(kGpsPath);
+    Serial.println("GPS upload succeeded; gps.jsonl removed");
     return true;
 }
 

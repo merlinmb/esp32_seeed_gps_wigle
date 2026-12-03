@@ -16,7 +16,7 @@
 
 // GPS_API_URL is the server URL; leave it empty to disable GPS uploads.
 // GPS_API_FORMAT may be "owntracks" (JSON Lines) or "json" (JSON array).
-#define GPS_API_URL "https://gps.mgbeets.com"
+#define GPS_API_URL "https://gps.mgbeets.com/ingest/gps"
 #define GPS_API_FORMAT "owntracks"
 // Sent as Authorization: Bearer <token> with each GPS upload when non-empty.
 #define GPS_INGEST_TOKEN ""
