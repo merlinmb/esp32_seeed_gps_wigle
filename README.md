@@ -48,7 +48,7 @@ Serial diagnostics report whether the configured home AP appears in scans, Wi-Fi
 
 The project uses the community [pioarduino](https://github.com/pioarduino/platform-espressif32) platform because the official `espressif32` platform does not provide an Arduino core with ESP32-C6 support. The OTA-capable flash layout has two 1.56 MiB app slots and a 768 KiB LittleFS partition. Install the new partition layout once over USB; this repartitions flash and may erase existing LittleFS logs, so back them up first. Subsequent network uploads use `pio run -e seeed_xiao_esp32c6_ota -t upload` (in PowerShell, first set `$env:OTA_PASSWORD` to the same configured password).
 
-> Note: this port was written without access to a build environment, so it has not been compiled or run on hardware. Please build it and report any issues.
+> The firmware builds with `pio run`; operation of the dashboard and device has not been verified on physical hardware.
 
 ## Status LED
 
@@ -78,7 +78,8 @@ The ESP32-C6 supports 802.11ax on **2.4 GHz only** (no 5 GHz or 6 GHz), so Wi-Fi
 - The home AP and `EXCLUDED_SSIDS` are never logged.
 - Timestamps use GPS UTC, then NTP (after the first home connection), then uptime. There is no RTC.
 - Logging stops if free storage drops below `MIN_FREE_STORAGE_BYTES`.
-- When the home AP is seen, the device connects, serves read-only stats and uploads files, then keeps retrying every `UPLOAD_RETRY_SECONDS`.
-- The home-network web server (unencrypted, no login) shows a table of Wi-Fi AP names and their latest scan coordinates at `http://<device-ip>/`; `/api/access-points` provides the same data as JSON. It also provides `/api/stats`, `/wardrive.csv` and `/wifi6.csv`. Keep it on a trusted network.
-- Settings are compile-time only in `config.h`; there is no runtime dashboard.
+- When the home AP is seen, the device connects, serves the live dashboard and uploads files, then keeps retrying at the configured interval.
+- The home-network dashboard at `http://<device-ip>/` shows live GPS, logging, storage, and scan status; unique AP names and scan coordinates; and links to the WiGLE and Wi-Fi 6 CSV files.
+- The dashboard lets you add AP names to the never-log list and edit home Wi-Fi, upload, MQTT, and scan/log interval settings. Changes are persisted in device Preferences and take effect after restart. Values in `config.h` are used as first-boot defaults.
+- `/api/access-points` and `/api/stats` provide JSON data. The server is unauthenticated and unencrypted; anyone on the home LAN can change settings, so keep it on a trusted network.
 - Optional MQTT publishes an init message and stats while on the home network.
