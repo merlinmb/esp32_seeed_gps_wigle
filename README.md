@@ -40,7 +40,7 @@ Notes:
 ## Setup
 
 1. Copy `include/config.h.example` to `include/config.h`.
-2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), `GPS_INGEST_TOKEN`, and `EXCLUDED_SSIDS`. The GPS API URL defaults to `https://gps.mgbeets.com/ingest/gps`; the firmware migrates the previous bare-host URL in saved settings.
+2. Set the home Wi-Fi credentials, Wigle basic token (Base64 of `apiName:apiToken`), `GPS_INGEST_TOKEN` (the `GPS_INGEST_TOKEN` value from `gps_logger`'s `.env`; the M5StickC uses its own token), and `EXCLUDED_SSIDS`. The GPS API URL defaults to `https://gps.mgbeets.com/ingest/gps`; the firmware migrates the previous bare-host URL in saved settings.
 3. Open this folder in VS Code with PlatformIO and build/upload `seeed_xiao_esp32c6` over USB-C.
 4. OTA is available while connected to the configured home AP. Set `OTA_PASSWORD` to at least 8 characters in `include/config.h` to require authentication, or leave it blank for unauthenticated OTA. For authenticated uploads, set the same value in the `OTA_PASSWORD` environment variable when running the upload command. Only use blank-password OTA on a trusted network.
 5. Open the USB serial monitor at 115200 baud for debug output (optional). The GPS UART baud is detected by trying 115200 and 9600.
@@ -85,3 +85,7 @@ The ESP32-C6 supports 802.11ax on **2.4 GHz only** (no 5 GHz or 6 GHz), so Wi-Fi
 - The dashboard lets you add AP names to the never-log list and edit home Wi-Fi, upload, MQTT, and scan/log interval settings. Changes are persisted in device Preferences and take effect after restart. Values in `config.h` are used as first-boot defaults.
 - `/api/access-points` and `/api/stats` provide JSON data. The server is unauthenticated and unencrypted; anyone on the home LAN can change settings, so keep it on a trusted network.
 - Optional MQTT publishes an init message and stats while on the home network.
+
+## Server uploads
+
+Each Wi-Fi access point seen with a GPS fix is written once per pending file (deduplicated by BSSID, so many APs sharing one SSID and hidden networks are all kept) to the WiGLE CSV and to `/wifi.jsonl` as a `{"_type":"wifi",...}` record with BSSID, SSID, RSSI, channel, authentication, Wi-Fi 6 flag and position. `/gps.jsonl` and `/wifi.jsonl` are sent to the GPS endpoint with the same token and format; the server shows the access points as a map layer. Uploads are sent in batches of up to 100 records; a file is removed only after every batch succeeds, and the server ignores batches it has already stored. Lines that are not valid JSON (for example after a power loss mid-write) are skipped and reported on the serial console. `/wifi.jsonl` stops growing at 192 KiB until it uploads.
