@@ -46,8 +46,7 @@ constexpr char kWigleUploadPath[] = "/api/v2/file/upload";
 constexpr uint16_t kMaxScanResults = 64;
 constexpr size_t kMaxExcludedSsids = 32;
 constexpr uint32_t kMaxSettingSeconds = 3600;
-constexpr double kMinGpsMovementMeters = 15.0;
-constexpr double kMinGpsMovementSpeedKmph = 5.0;
+constexpr double kMinGpsMovementMeters = 50.0;
 constexpr time_t kMinValidTime = 1577836800;  // 2020-01-01
 constexpr uint32_t kGpsAlternateBaud = GPS_BAUD == 9600 ? 115200 : 9600;
 constexpr uint32_t kGpsBaudProbeIntervalMs = 4000;
@@ -639,10 +638,7 @@ bool shouldLogGpsRecord() {
     const double distanceMeters = TinyGPSPlus::distanceBetween(
         lastGpsLogLatitude, lastGpsLogLongitude,
         latitude, longitude);
-    const bool speedAboveThreshold = gps.speed.isValid() &&
-        gps.speed.age() < 10000 &&
-        gps.speed.kmph() > kMinGpsMovementSpeedKmph;
-    return distanceMeters > kMinGpsMovementMeters || speedAboveThreshold;
+    return distanceMeters >= kMinGpsMovementMeters;
 }
 
 void appendGpsRecord() {
