@@ -304,6 +304,17 @@ String isoTime() {
     return String(buffer);
 }
 
+// WiGLE CSV FirstSeen: "YYYY-MM-DD hh:mm:ss", UTC.
+String wigleTime() {
+    if (!clockValid()) return String(millis());
+    const time_t now = time(nullptr);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+    char buffer[20];
+    strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &utc);
+    return String(buffer);
+}
+
 // ---------- Helpers ----------
 String csvEscape(const String &value) {
     String result;
@@ -666,7 +677,7 @@ void appendGpsRecord() {
 }
 
 void writeWigleHeader(File &file) {
-    file.println("WigleWifi-1.6,appRelease=GPS-Wigle-C6,model=XIAO ESP32-C6,release=1.0,device=ESP32-C6,display=none,board=XIAO ESP32-C6,brand=Seeed");
+    file.println("WigleWifi-1.6,appRelease=GPS-Wigle-C6,model=XIAO ESP32-C6,release=1.0,device=ESP32-C6,display=none,board=XIAO ESP32-C6,brand=Seeed,star=Sol,body=3,subBody=0");
     file.println("MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type");
 }
 
@@ -739,6 +750,7 @@ void appendWifiRecords(const wifi_ap_record_t *aps, uint16_t count) {
     File server = openServerWifiLog();
 
     const String timestamp = isoTime();
+    const String wigleTimestamp = wigleTime();
     const uint32_t tst = unixTime();
     const double alt = gps.altitude.isValid() ? gps.altitude.meters() : 0.0;
     const double acc = gps.hdop.isValid() ? gps.hdop.hdop() : 0.0;
@@ -757,7 +769,7 @@ void appendWifiRecords(const wifi_ap_record_t *aps, uint16_t count) {
             const size_t written = wigle.printf(
                 "%s,\"%s\",[%s],%s,%d,%d,%d,%.6f,%.6f,%.2f,%.2f,,,WIFI\n",
                 mac.c_str(), csvEscape(ssid).c_str(), authMode(ap.authmode),
-                timestamp.c_str(), channel, frequency, ap.rssi,
+                wigleTimestamp.c_str(), channel, frequency, ap.rssi,
                 gps.location.lat(), gps.location.lng(), alt, acc);
             if (written == 0) {
                 lastStatus = "Wigle record write failed";
@@ -768,7 +780,7 @@ void appendWifiRecords(const wifi_ap_record_t *aps, uint16_t count) {
                 if (ap.phy_11ax && wifi6) {
                     wifi6.printf("%s,\"%s\",[%s],%s,%d,%d,%d,%.6f,%.6f,%.2f,%.2f,%u,%u,%s\n",
                                  mac.c_str(), csvEscape(ssid).c_str(), authMode(ap.authmode),
-                                 timestamp.c_str(), channel, frequency, ap.rssi,
+                                 wigleTimestamp.c_str(), channel, frequency, ap.rssi,
                                  gps.location.lat(), gps.location.lng(), alt, acc,
                                  (unsigned)ap.he_ap.bss_color,
                                  (unsigned)ap.he_ap.bss_color_disabled,
