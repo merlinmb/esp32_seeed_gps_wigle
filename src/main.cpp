@@ -19,6 +19,7 @@
 #include <time.h>
 #include <vector>
 #include "config.h"
+#include "FindMyBeacon.h"
 
 #ifndef GPS_INGEST_TOKEN
 #ifdef GPS_API_BEARER_TOKEN
@@ -1485,6 +1486,7 @@ void setup() {
     }
     delay(100);
     Serial.println("XIAO ESP32-C6 GPS/Wigle logger booted");
+    findMyBeaconBegin();
 }
 
 void loop() {
@@ -1492,6 +1494,7 @@ void loop() {
     processGpsInput();
     syncClockFromGps();
     mqttUpdate();
+    findMyBeaconLoop();
 
     const uint32_t now = millis();
     storageOk = storageMounted && storageHasRoom();
