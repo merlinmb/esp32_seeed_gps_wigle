@@ -44,6 +44,11 @@ constexpr char kLegacyGpsApiUrl[] = "https://gps.mgbeets.com";
 constexpr char kGpsApiUrl[] = "https://gps.mgbeets.com/ingest/gps";
 constexpr char kWigleHost[] = "api.wigle.net";
 constexpr char kWigleUploadPath[] = "/api/v2/file/upload";
+// WiGLE queues every file as a job, so send at most one per hour.
+constexpr uint32_t kWigleUploadIntervalMs = 60UL * 60UL * 1000UL;
+// Uploaded BSSIDs stay remembered so a parked device does not resend its
+// neighbours; past this count they are dropped after an upload to bound RAM.
+constexpr size_t kMaxRememberedBssids = 4000;
 constexpr uint16_t kMaxScanResults = 64;
 constexpr size_t kMaxExcludedSsids = 32;
 constexpr uint32_t kMaxSettingSeconds = 3600;
@@ -88,7 +93,7 @@ Preferences preferences;
 WiFiClient mqttNet;
 PubSubClient mqttClient(mqttNet);
 RuntimeSettings settings;
-// Sorted BSSIDs already in the pending WiGLE CSV and server AP log.
+// Sorted BSSIDs already logged for WiGLE and in the pending server AP log.
 std::vector<uint64_t> wigleBssids;
 std::vector<uint64_t> serverBssids;
 WifiApSnapshot lastAccessPoints[kMaxScanResults] = {};
@@ -97,6 +102,7 @@ uint16_t lastAccessPointCount = 0;
 uint32_t lastGpsLogCheck = 0;
 uint32_t lastWifiScan = 0;
 uint32_t lastUploadAttempt = 0;
+uint32_t lastWigleUpload = 0;  // 0 = none since boot
 uint32_t lastGpsClockSync = 0;
 uint32_t gpsBaudStartedAt = 0;
 uint32_t gpsBaudChecksumBaseline = 0;
@@ -732,12 +738,7 @@ bool appendServerWifiRecord(File &file, const wifi_ap_record_t &ap,
 }
 
 void appendWifiRecords(const wifi_ap_record_t *aps, uint16_t count) {
-    File wigle = LittleFS.open(kWiglePath, FILE_APPEND);
-    if (!wigle) {
-        lastStatus = "Wigle file open failed";
-        return;
-    }
-    if (wigle.size() == 0) writeWigleHeader(wigle);
+    File wigle;
 
     File wifi6;
     if (WIFI6_LOG_ENABLED) {
@@ -763,6 +764,15 @@ void appendWifiRecords(const wifi_ap_record_t *aps, uint16_t count) {
         const int frequency = channel == 14 ? 2484 : 2407 + channel * 5;
         const String mac = bssidString(ap.bssid);
         if (!bssidSeen(wigleBssids, key)) {
+            // Open only for a new AP so no header-only file is created.
+            if (!wigle) {
+                wigle = LittleFS.open(kWiglePath, FILE_APPEND);
+                if (!wigle) {
+                    lastStatus = "Wigle file open failed";
+                    return;
+                }
+                if (wigle.size() == 0) writeWigleHeader(wigle);
+            }
             const size_t written = wigle.printf(
                 "%s,\"%s\",[%s],%s,%d,%d,%d,%.6f,%.6f,%.2f,%.2f,,,WIFI\n",
                 mac.c_str(), csvEscape(ssid).c_str(), authMode(ap.authmode),
@@ -796,7 +806,7 @@ void appendWifiRecords(const wifi_ap_record_t *aps, uint16_t count) {
             }
         }
     }
-    wigle.close();
+    if (wigle) wigle.close();
     if (wifi6) wifi6.close();
     if (server) server.close();
     if (wigleAdded > 0 || serverAdded > 0)
@@ -970,6 +980,10 @@ bool uploadWigle() {
         Serial.println("WiGLE upload skipped: no wardrive.csv file");
         return true;
     }
+    if (lastWigleUpload != 0 && millis() - lastWigleUpload < kWigleUploadIntervalMs) {
+        Serial.println("WiGLE upload deferred: last one was under an hour ago");
+        return true;
+    }
     File file = LittleFS.open(kWiglePath, FILE_READ);
     if (!file) {
         Serial.println("WiGLE upload failed: could not open wardrive.csv");
@@ -990,6 +1004,8 @@ bool uploadWigle() {
     }
     Serial.printf("WiGLE upload: TLS connected in %lu ms\n",
                   (unsigned long)(millis() - startedAt));
+    // Counts even if the response is lost: WiGLE may already have the file.
+    lastWigleUpload = millis();
     const String boundary = String("GPSC6") + String(esp_random(), HEX);
     const String prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"wardrive.csv\"\r\nContent-Type: text/csv\r\n\r\n";
     const String suffix = "\r\n--" + boundary + "--\r\n";
@@ -1020,7 +1036,7 @@ bool uploadWigle() {
         Serial.println("WiGLE upload succeeded but wardrive.csv could not be removed");
         return false;
     }
-    wigleBssids.clear();
+    if (wigleBssids.size() > kMaxRememberedBssids) wigleBssids.clear();
     Serial.println("WiGLE upload succeeded; wardrive.csv removed");
     return true;
 }
